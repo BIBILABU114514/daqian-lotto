@@ -1,1 +1,70 @@
-(()=>{const U='https://gnkhemmaehncrlbexnag.supabase.co',K='sb_publishable_WXMCBXh0fQ1LS8foX91AHQ_tDfZo7ps',D='daqian.v1',T='daqian.session',C=location.hash.includes('access_token');let w,t;const H=x=>({apikey:K,Authorization:'Bearer '+(x||K),'Content-Type':'application/json'});async function S(){let x=JSON.parse(localStorage.getItem(T)||'null'),p=new URLSearchParams(location.hash.slice(1));if(p.get('access_token')){x={t:p.get('access_token')};localStorage.setItem(T,JSON.stringify(x));history.replaceState({},'',location.pathname)}if(!x)return;let r=await fetch(U+'/auth/v1/user',{headers:H(x.t)});if(!r.ok)return localStorage.removeItem(T);x.u=await r.json();return x}async function P(x){if(!x||w)return;w=1;let r=await fetch(U+'/rest/v1/user_state?on_conflict=user_id',{method:'POST',headers:{...H(x.t),Prefer:'resolution=merge-duplicates'},body:JSON.stringify({user_id:x.u.id,payload:{state:JSON.parse(localStorage.getItem(D)||'{"history":[]}')}})});w=0;return r.ok}async function F(x){let r=await fetch(U+'/rest/v1/user_state?user_id=eq.'+x.u.id+'&select=payload',{headers:H(x.t)}),a=await r.json();if(a[0]?.payload?.state){localStorage.setItem(D,JSON.stringify(a[0].payload.state));location.reload()}else P(x)}function B(){let m=document.querySelector('#mine');if(!m||document.querySelector('#cloudSync'))return;let b=document.createElement('button');b.id='cloudSync';b.className='outline';b.textContent='云端同步';b.onclick=async()=>{let x=await S();if(!x){let e=prompt('请输入用于同步的邮箱');if(!e)return;let r=await fetch(U+'/auth/v1/otp',{method:'POST',headers:H(),body:JSON.stringify({email:e,create_user:true,options:{emailRedirectTo:location.origin+location.pathname}})});alert(r.ok?'登录链接已发送，请在邮箱中打开':'发送失败，请稍后再试');return}await P(x);alert('已同步到云端')};m.append(b)}let O=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){let r=O.apply(this,arguments);if(k===D){clearTimeout(t);t=setTimeout(()=>S().then(P),500)}return r};new MutationObserver(B).observe(document.body,{childList:true,subtree:true});B();S().then(x=>x&&C&&F(x)})();
+(() => {
+  const base = 'https://gnkhemmaehncrlbexnag.supabase.co';
+  const key = 'sb_publishable_WXMCBXh0fQ1LS8foX91AHQ_tDfZo7ps';
+  const dataKey = 'daqian.v1';
+  const sessionKey = 'daqian.personal.session';
+  const returned = location.hash.includes('access_token');
+  let pending;
+  const headers = (token) => ({ apikey: key, Authorization: 'Bearer ' + (token || key), 'Content-Type': 'application/json' });
+  async function current() {
+    let stored = JSON.parse(localStorage.getItem(sessionKey) || 'null');
+    const hash = new URLSearchParams(location.hash.slice(1));
+    if (hash.get('access_token')) {
+      stored = { token: hash.get('access_token') };
+      localStorage.setItem(sessionKey, JSON.stringify(stored));
+      history.replaceState({}, '', location.pathname);
+    }
+    if (!stored) return null;
+    const response = await fetch(base + '/auth/v1/user', { headers: headers(stored.token) });
+    if (!response.ok) { localStorage.removeItem(sessionKey); return null; }
+    stored.user = await response.json();
+    return stored;
+  }
+  async function upload(session) {
+    if (!session) return false;
+    const state = JSON.parse(localStorage.getItem(dataKey) || '{"history":[]}');
+    const response = await fetch(base + '/rest/v1/user_state?on_conflict=user_id', {
+      method: 'POST',
+      headers: { ...headers(session.token), Prefer: 'resolution=merge-duplicates' },
+      body: JSON.stringify({ user_id: session.user.id, payload: { state } })
+    });
+    return response.ok;
+  }
+  async function restore(session) {
+    const response = await fetch(base + '/rest/v1/user_state?user_id=eq.' + encodeURIComponent(session.user.id) + '&select=payload', { headers: headers(session.token) });
+    if (!response.ok) return;
+    const rows = await response.json();
+    if (rows[0] && rows[0].payload && rows[0].payload.state) {
+      localStorage.setItem(dataKey, JSON.stringify(rows[0].payload.state));
+      location.reload();
+    } else {
+      await upload(session);
+    }
+  }
+  async function sendLogin() {
+    const email = prompt('请输入用于同步的邮箱');
+    if (!email) return;
+    const response = await fetch(base + '/auth/v1/otp', {
+      method: 'POST', headers: headers(),
+      body: JSON.stringify({ email, create_user: true, options: { emailRedirectTo: location.origin + location.pathname } })
+    });
+    alert(response.ok ? '登录链接已发送，请在邮箱中打开' : '发送失败，请稍后再试');
+  }
+  function addButton() {
+    const panel = document.querySelector('#mine');
+    if (!panel || document.querySelector('#personalCloud')) return;
+    const button = document.createElement('button');
+    button.id = 'personalCloud'; button.className = 'outline'; button.textContent = '云端同步';
+    button.onclick = async () => { const session = await current(); if (!session) return sendLogin(); const ok = await upload(session); alert(ok ? '已同步到云端' : '同步失败，请稍后再试'); };
+    panel.append(button);
+  }
+  const originalSet = Storage.prototype.setItem;
+  Storage.prototype.setItem = function(keyName, value) {
+    const result = originalSet.apply(this, arguments);
+    if (keyName === dataKey) { clearTimeout(pending); pending = setTimeout(() => current().then(upload), 800); }
+    return result;
+  };
+  new MutationObserver(addButton).observe(document.body, { childList: true, subtree: true });
+  addButton();
+  current().then(session => { if (returned && session) restore(session); });
+})();
